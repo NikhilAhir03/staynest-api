@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_DB: staynest_test, POSTGRES_USER: staynest, POSTGRES_PASSWORD: staynest }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U staynest" --health-interval 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://staynest:staynest@localhost:5432/staynest_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: End-to-end tests (real Postgres, incl. concurrency)
+        run: npm run test:e2e
+
+  docker:
+    name: Docker image + smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose up -d --build
+      - name: Seed and query
+        run: |
+          for i in $(seq 1 60); do curl -fsS http://localhost:3000/health && break; sleep 2; done
+          docker compose exec -T api node dist/seed.js
+          CI=$(date -u -d "+7 days" +%F); CO=$(date -u -d "+9 days" +%F)
+          curl -fsS "http://localhost:3000/api/hotels?checkIn=$CI&checkOut=$CO&guests=2" | tee /tmp/hotels.json
+          grep -q '"Sea Breeze Residency"' /tmp/hotels.json
+          curl -fsS -o /dev/null http://localhost:3000/docs
+      - if: failure()
+        run: docker compose logs --tail 100

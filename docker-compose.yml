@@ -1,0 +1,26 @@
+name: staynest
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: staynest
+      POSTGRES_USER: staynest
+      POSTGRES_PASSWORD: staynest
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U staynest -d staynest"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgres://staynest:staynest@postgres:5432/staynest
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-please-change-me-0123456789}
+    ports: ["3000:3000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes:
+  pgdata:
